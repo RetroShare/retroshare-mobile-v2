@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:retroshare/apiUtils/retroshare_service.dart' as mobile_service;
+import 'package:retroshare/common/mail_relay_preference.dart';
 import 'package:retroshare_api_wrapper/retroshare.dart';
 
 String deriveApiToken(String locationId, String password) {
@@ -88,7 +89,7 @@ class AccountCredentials with ChangeNotifier {
       }
 
       if (await RsJsonApi.isAuthTokenValid(token)) {
-        await _disableGxsMails(token);
+        await _applyGxsMailsPreference(token);
         return true;
       }
 
@@ -99,7 +100,7 @@ class AccountCredentials with ChangeNotifier {
           token,
         );
         if (await RsJsonApi.isAuthTokenValid(token)) {
-          await _disableGxsMails(token);
+          await _applyGxsMailsPreference(token);
           return true;
         }
       } catch (error) {
@@ -110,20 +111,23 @@ class AccountCredentials with ChangeNotifier {
     return false;
   }
 
-  Future<void> _disableGxsMails(AuthToken token) async {
+  /// Applies the user's "Distant mail relay" choice (off by default) to the
+  /// core's GXS Mails service.
+  Future<void> _applyGxsMailsPreference(AuthToken token) async {
     try {
+      final enabled = await MailRelayPreference.isEnabled();
       final success = await RsServiceControl.setServiceEnabled(
         _gxsMailsServiceId,
-        false,
+        enabled,
         token,
       );
       if (!success) {
-        debugPrint('RetroShare Core did not disable the GXS Mails service.');
+        debugPrint('RetroShare Core did not update the GXS Mails service.');
       }
     } catch (error) {
-      // Mail is not used by the mobile client. Do not block login if an older
-      // core does not expose service-permission controls.
-      debugPrint('Unable to disable the GXS Mails service: $error');
+      // Do not block login if an older core does not expose
+      // service-permission controls.
+      debugPrint('Unable to update the GXS Mails service: $error');
     }
   }
 
@@ -283,7 +287,7 @@ class AccountCredentials with ChangeNotifier {
 
       _pgpPassword = password;
       _authToken = AuthToken(apiUser, apiPass);
-      await _disableGxsMails(_authToken!);
+      await _applyGxsMailsPreference(_authToken!);
       await fetchAuthAccountList();
 
       final locationId = createResp['locationId']?.toString();
