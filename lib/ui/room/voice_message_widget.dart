@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:retroshare/common/download_folder.dart';
 import 'package:retroshare/provider/room.dart';
 import 'package:retroshare_api_wrapper/retroshare.dart';
 
@@ -123,15 +124,8 @@ class _VoiceMessageWidgetState extends State<VoiceMessageWidget> {
         final dirPath = info['path'] as String? ?? '';
         final fname = info['fname'] as String? ?? widget.name;
 
-        var fullPath = dirPath;
-        if (dirPath.isNotEmpty && !dirPath.endsWith(fname) && !dirPath.endsWith(widget.name)) {
-          if (dirPath.endsWith('/') || dirPath.endsWith(r'\')) {
-            fullPath = '$dirPath$fname';
-          } else {
-            final separator = dirPath.contains(r'\') ? r'\' : '/';
-            fullPath = '$dirPath$separator$fname';
-          }
-        }
+        final fullPath =
+            DownloadFolder.resolveFilePath(dirPath, [fname, widget.name]);
 
         final fileExists = fullPath.isNotEmpty && File(fullPath).existsSync();
 
@@ -248,7 +242,9 @@ class _VoiceMessageWidgetState extends State<VoiceMessageWidget> {
             'xstr64': widget.size.toString(),
             'xint64': widget.size,
           },
-          'destPath': '',
+          // Voice messages load by themselves, so they stay out of the
+          // user's download folder.
+          'destPath': DownloadFolder.privatePath,
           'flags': 0x00000040,
           'srcIds': [],
         },

@@ -1,5 +1,6 @@
 package cc.retroshare.retroshare
 
+import android.os.Environment
 import androidx.annotation.NonNull
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -61,6 +62,13 @@ class MainActivity : FlutterActivity() {
                 }
                 "isRunning" -> {
                     result.success(RetroShareServiceAndroid.isRunning(applicationContext))
+                }
+                "getDownloadsPath" -> {
+                    result.success(
+                        Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS,
+                        ).absolutePath,
+                    )
                 }
                 else -> result.notImplemented()
             }

@@ -13,6 +13,7 @@ import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:provider/provider.dart';
 import 'package:retroshare/common/chat_appearance.dart';
+import 'package:retroshare/common/download_folder.dart';
 import 'package:retroshare/provider/room.dart';
 import 'package:retroshare/ui/room/chat_bubble.dart';
 import 'package:retroshare/ui/room/voice_message_widget.dart';
@@ -775,18 +776,8 @@ class _FileAttachmentWidgetState extends State<FileAttachmentWidget> {
         final dirPath = info['path'] as String? ?? '';
         final fname = info['fname'] as String? ?? widget.name;
 
-        // Construct correct full path if it doesn't already end with the filename
-        var fullPath = dirPath;
-        if (dirPath.isNotEmpty &&
-            !dirPath.endsWith(fname) &&
-            !dirPath.endsWith(widget.name)) {
-          if (dirPath.endsWith('/') || dirPath.endsWith(r'\')) {
-            fullPath = '$dirPath$fname';
-          } else {
-            final separator = dirPath.contains(r'\') ? r'\' : '/';
-            fullPath = '$dirPath$separator$fname';
-          }
-        }
+        final fullPath =
+            DownloadFolder.resolveFilePath(dirPath, [fname, widget.name]);
 
         final fileExists = fullPath.isNotEmpty && File(fullPath).existsSync();
 
@@ -802,7 +793,9 @@ class _FileAttachmentWidgetState extends State<FileAttachmentWidget> {
               _isDownloading = false;
               _isCompleted = true;
               _localPath = fullPath;
-              _statusText = 'Completed';
+              _statusText = DownloadFolder.isPublic(fullPath)
+                  ? 'Saved in ${DownloadFolder.displayName}'
+                  : 'Completed';
             });
           }
           _statusTimer?.cancel();
@@ -903,7 +896,7 @@ class _FileAttachmentWidgetState extends State<FileAttachmentWidget> {
         '/rsFiles/FileRequest',
         authToken: authToken,
         params: {
-          'fileName': widget.name,
+          'fileName': DownloadFolder.safeFileName(widget.name),
           'hash': widget.hash,
           'size': {
             'xstr64': widget.size.toString(),
@@ -1034,6 +1027,18 @@ class _FileAttachmentWidgetState extends State<FileAttachmentWidget> {
     } catch (e) {
       debugPrint('Error saving to gallery: $e');
       await Fluttertoast.showToast(msg: 'Error saving to gallery: $e');
+    }
+  }
+
+  Future<void> _copyToDownloads() async {
+    try {
+      await DownloadFolder.copyToPublic(_localPath!, widget.name);
+      await Fluttertoast.showToast(
+        msg: 'Copied to ${DownloadFolder.displayName}',
+      );
+    } catch (e) {
+      debugPrint('Error copying to downloads: $e');
+      await Fluttertoast.showToast(msg: 'Could not copy the file.');
     }
   }
 
@@ -1207,6 +1212,16 @@ class _FileAttachmentWidgetState extends State<FileAttachmentWidget> {
                 color: textColor,
                 tooltip: 'Save to Gallery',
                 onPressed: _saveToGallery,
+                constraints: const BoxConstraints(),
+                padding: EdgeInsets.zero,
+              ),
+            ] else if (DownloadFolder.isPrivate(_localPath ?? '')) ...[
+              const SizedBox(width: 12),
+              IconButton(
+                icon: const Icon(Icons.save_alt_rounded, size: 20),
+                color: textColor,
+                tooltip: 'Copy to ${DownloadFolder.displayName}',
+                onPressed: _copyToDownloads,
                 constraints: const BoxConstraints(),
                 padding: EdgeInsets.zero,
               ),

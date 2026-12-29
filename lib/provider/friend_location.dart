@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
+import 'package:retroshare/common/friend_list_xml.dart';
 import 'package:retroshare/model/http_exception.dart';
 import 'package:retroshare_api_wrapper/retroshare.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -195,5 +196,144 @@ class FriendLocations with ChangeNotifier {
     await fetchfriendLocation();
     Future.delayed(const Duration(seconds: 2), fetchfriendLocation);
     Future.delayed(const Duration(seconds: 5), fetchfriendLocation);
+  }
+
+  static bool _isSuccess(Map<String, dynamic> response) {
+    final retval = response['retval'];
+    return retval == true || retval == 1;
+  }
+
+  /// Imports a friend list exported by RetroShare desktop, the same way as
+  /// NewFriendList::importFriendlist() does there.
+  ///
+  /// [onProgress] gets the number of locations handled so far.
+  Future<FriendListImportResult> importFriendList(
+    FriendListFile file, {
+    void Function(int done)? onProgress,
+  }) async {
+    final result = FriendListImportResult();
+    final friendsBefore = (await RsPeers.getFriendList(_authToken)).toSet();
+    String? ownSslId;
+    try {
+      ownSslId = await RsAccounts.getCurrentAccountId(_authToken);
+    } catch (e) {
+      debugPrint('Error fetching own node id: $e');
+    }
+
+    final accepted = <String, String>{};
+    var done = 0;
+    for (final profile in file.profiles) {
+      for (final location in profile.locations) {
+        final label = location.location.isEmpty
+            ? profile.name
+            : '${profile.name} (${location.location})';
+        // The file also lists this node if it was a friend of the exporter.
+        if (location.sslId.isEmpty || location.sslId != ownSslId) {
+          var isAccepted = false;
+          try {
+            isAccepted = _isSuccess(
+              await rsApiCall(
+                '/rsPeers/acceptInvite',
+                authToken: _authToken,
+                params: {
+                  'invite': location.certificate,
+                  'flags': location.servicePermFlags,
+                },
+              ),
+            );
+          } catch (e) {
+            debugPrint('Error importing friend ${location.sslId}: $e');
+          }
+          if (!isAccepted) {
+            result.failed.add(label);
+          } else if (friendsBefore.contains(location.sslId)) {
+            result.alreadyFriends++;
+          } else if (location.sslId.isEmpty) {
+            result.added++;
+          } else {
+            accepted[location.sslId] = label;
+          }
+        }
+        onProgress?.call(++done);
+      }
+    }
+
+    // acceptInvite also returns true when the core refused to add the node,
+    // so check what is really in the friend list now.
+    if (accepted.isNotEmpty) {
+      final friendsAfter = (await RsPeers.getFriendList(_authToken)).toSet();
+      accepted.forEach((sslId, label) {
+        if (friendsAfter.contains(sslId)) {
+          result.added++;
+        } else {
+          result.failed.add(label);
+        }
+      });
+    }
+
+    await _importGroups(file.groups, result);
+
+    if (result.added > 0) {
+      try {
+        await RsIdentity.setAutoAddFriendIdsAsContact(true, _authToken);
+      } catch (e) {
+        debugPrint('Error setting auto-add contact: $e');
+      }
+    }
+
+    await fetchfriendLocation();
+    return result;
+  }
+
+  /// Groups are matched by name because their ids differ between nodes.
+  Future<void> _importGroups(
+    List<FriendListGroup> groups,
+    FriendListImportResult result,
+  ) async {
+    if (groups.isEmpty) return;
+
+    Future<Map<String, String>> groupIdsByName() async => {
+          for (final group in await RsPeers.getGroupInfoList(_authToken))
+            group['name'].toString(): group['id'].toString(),
+        };
+
+    var groupIds = <String, String>{};
+    try {
+      groupIds = await groupIdsByName();
+    } catch (e) {
+      debugPrint('Error fetching groups: $e');
+      result.failedGroups.addAll(groups.map((group) => group.name));
+      return;
+    }
+
+    for (final group in groups) {
+      try {
+        if (!groupIds.containsKey(group.name)) {
+          await rsApiCall(
+            '/rsPeers/addGroup',
+            authToken: _authToken,
+            params: {
+              'groupInfo': {'name': group.name, 'flag': group.flag},
+            },
+          );
+          groupIds = await groupIdsByName();
+        }
+        final groupId = groupIds[group.name];
+        final pgpIds = group.pgpIds.where((id) => id.isNotEmpty).toList();
+        if (groupId == null) {
+          result.failedGroups.add(group.name);
+        } else if (pgpIds.isNotEmpty) {
+          final response = await rsApiCall(
+            '/rsPeers/assignPeersToGroup',
+            authToken: _authToken,
+            params: {'groupId': groupId, 'peerIds': pgpIds, 'assign': true},
+          );
+          if (!_isSuccess(response)) result.failedGroups.add(group.name);
+        }
+      } catch (e) {
+        debugPrint('Error importing group ${group.name}: $e');
+        result.failedGroups.add(group.name);
+      }
+    }
   }
 }

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:retroshare/apiUtils/retroshare_service.dart' as mobile_service;
+import 'package:retroshare/common/download_folder.dart';
 import 'package:retroshare/common/mail_relay_preference.dart';
 import 'package:retroshare_api_wrapper/retroshare.dart';
 
@@ -89,7 +91,7 @@ class AccountCredentials with ChangeNotifier {
       }
 
       if (await RsJsonApi.isAuthTokenValid(token)) {
-        await _applyGxsMailsPreference(token);
+        await _applyCoreSettings(token);
         return true;
       }
 
@@ -100,7 +102,7 @@ class AccountCredentials with ChangeNotifier {
           token,
         );
         if (await RsJsonApi.isAuthTokenValid(token)) {
-          await _applyGxsMailsPreference(token);
+          await _applyCoreSettings(token);
           return true;
         }
       } catch (error) {
@@ -109,6 +111,12 @@ class AccountCredentials with ChangeNotifier {
     }
 
     return false;
+  }
+
+  Future<void> _applyCoreSettings(AuthToken token) async {
+    // Not awaited: Android 9 and 10 may show a permission dialog.
+    unawaited(DownloadFolder.apply(token));
+    await _applyGxsMailsPreference(token);
   }
 
   /// Applies the user's "Distant mail relay" choice (off by default) to the
@@ -287,7 +295,7 @@ class AccountCredentials with ChangeNotifier {
 
       _pgpPassword = password;
       _authToken = AuthToken(apiUser, apiPass);
-      await _applyGxsMailsPreference(_authToken!);
+      await _applyCoreSettings(_authToken!);
       await fetchAuthAccountList();
 
       final locationId = createResp['locationId']?.toString();
