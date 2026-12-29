@@ -30,12 +30,10 @@ class MessagesTab extends StatefulWidget {
     required this.chat,
     this.isRoom = false,
     this.isPeerChat = false,
-    this.bubbleStyle = BubbleStyle.bubble,
   });
   final Chat chat;
   final bool? isRoom;
   final bool isPeerChat;
-  final BubbleStyle bubbleStyle;
 
   @override
   MessagesTabState createState() => MessagesTabState();
@@ -1140,6 +1138,18 @@ class MessagesTabState extends State<MessagesTab> {
     });
   }
 
+  /// Whether two neighbouring messages belong together as one group.
+  bool _isSameSender(ChatMessage a, ChatMessage b) {
+    bool isSystem(ChatMessage message) =>
+        ((message.chatflags ?? 0) & 0x0008) != 0;
+
+    if (isSystem(a) || isSystem(b)) return false;
+    if ((a.incoming ?? true) != (b.incoming ?? true)) return false;
+    return !(widget.isRoom ?? false) ||
+        !(a.incoming ?? true) ||
+        a.lobbyPeerGxsId == b.lobbyPeerGxsId;
+  }
+
   @override
   Widget build(BuildContext context) {
     return WillPopScope(
@@ -1205,7 +1215,10 @@ class MessagesTabState extends State<MessagesTab> {
                     const Positioned.fill(child: ChatBackground()),
                     ListView.builder(
                       reverse: true,
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 8,
+                      ),
                       itemCount: msgList.length,
                       itemBuilder: (BuildContext context, int index) {
                         final message = msgList[index];
@@ -1244,7 +1257,10 @@ class MessagesTabState extends State<MessagesTab> {
                           key: key,
                           data: message,
                           bubbleTitle: bubbleTitle,
-                          style: widget.bubbleStyle,
+                          isFirstOfGroup: index == msgList.length - 1 ||
+                              !_isSameSender(message, msgList[index + 1]),
+                          isLastOfGroup: index == 0 ||
+                              !_isSameSender(message, msgList[index - 1]),
                         );
                       },
                     ),

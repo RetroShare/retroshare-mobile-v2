@@ -7,16 +7,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:provider/provider.dart';
+import 'package:retroshare/common/chat_appearance.dart';
 import 'package:retroshare/provider/room.dart';
+import 'package:retroshare/ui/room/chat_bubble.dart';
 import 'package:retroshare/ui/room/voice_message_widget.dart';
 import 'package:retroshare_api_wrapper/retroshare.dart';
 import 'package:video_player/video_player.dart';
-
-enum BubbleStyle { bubble, compact }
 
 int emojiOnlyMessageCount(String message) {
   final content = message.trim();
@@ -111,17 +112,164 @@ String removeSenderFonts(String content) {
   return document.outerHtml;
 }
 
+final _cssColorDeclaration = RegExp(
+  r"""(?<![\w-])(background-)?color\s*:\s*([^;}"']+);?""",
+  caseSensitive: false,
+);
+
+/// Drops the sender's text colors that can't be read on [background], such as
+/// black text on a dark bubble, and their background colors.
+String removeUnreadableColors(String content, Color background) {
+  if (!content.contains(RegExp('<[^>]*color|<style', caseSensitive: false))) {
+    return content;
+  }
+
+  bool isReadable(String value) {
+    final color = _parseHtmlColor(value);
+    return color != null && contrastRatio(color, background) >= 3;
+  }
+
+  String clean(String css) => css.replaceAllMapped(
+        _cssColorDeclaration,
+        (match) => match.group(1) == null && isReadable(match.group(2)!)
+            ? match.group(0)!
+            : '',
+      );
+
+  final document = html_parser.parse(content);
+  for (final element in document.querySelectorAll('[style]')) {
+    element.attributes['style'] = clean(element.attributes['style']!);
+  }
+  for (final element in document.querySelectorAll('style')) {
+    element.text = clean(element.text);
+  }
+  for (final element in document.querySelectorAll('[color]')) {
+    if (!isReadable(element.attributes['color']!)) {
+      element.attributes.remove('color');
+    }
+  }
+  for (final element in document.querySelectorAll('[bgcolor]')) {
+    element.attributes.remove('bgcolor');
+  }
+  return document.outerHtml;
+}
+
+const _htmlColorNames = {
+  'black': 0x000000,
+  'white': 0xFFFFFF,
+  'gray': 0x808080,
+  'grey': 0x808080,
+  'silver': 0xC0C0C0,
+  'red': 0xFF0000,
+  'maroon': 0x800000,
+  'orange': 0xFFA500,
+  'yellow': 0xFFFF00,
+  'olive': 0x808000,
+  'lime': 0x00FF00,
+  'green': 0x008000,
+  'aqua': 0x00FFFF,
+  'cyan': 0x00FFFF,
+  'teal': 0x008080,
+  'blue': 0x0000FF,
+  'navy': 0x000080,
+  'fuchsia': 0xFF00FF,
+  'magenta': 0xFF00FF,
+  'purple': 0x800080,
+};
+
+Color? _parseHtmlColor(String value) {
+  final text = value.trim().toLowerCase();
+  final named = _htmlColorNames[text];
+  if (named != null) return Color(0xFF000000 | named);
+
+  final hex = RegExp(r'^#([0-9a-f]{3}|[0-9a-f]{6})$').firstMatch(text);
+  if (hex != null) {
+    var digits = hex.group(1)!;
+    if (digits.length == 3) {
+      digits = digits.split('').map((digit) => digit * 2).join();
+    }
+    return Color(0xFF000000 | int.parse(digits, radix: 16));
+  }
+
+  final rgb =
+      RegExp(r'^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$').firstMatch(text);
+  if (rgb == null) return null;
+  return Color.fromARGB(
+    255,
+    int.parse(rgb.group(1)!),
+    int.parse(rgb.group(2)!),
+    int.parse(rgb.group(3)!),
+  );
+}
+
+/// Marks the end of the text, where room is kept free for the time.
+const _timeSpacerTag = 'rs-time';
+
+/// Puts the time spacer behind the last piece of text, inside its paragraph,
+/// so that the time shares the last line when there is room for it.
+String _addTimeSpacer(String content) {
+  const textTags = {
+    'b', 'big', 'blockquote', 'center', 'code', 'del', 'div', 'em', 'font', //
+    'i', 'li', 'ol', 'p', 'pre', 's', 'small', 'span', 'strong', 'u', 'ul',
+  };
+  final document = html_parser.parse(content);
+  var parent = document.body!;
+  while (true) {
+    // Skip the line breaks that some clients put at the end.
+    while (parent.nodes.isNotEmpty && _isBlankNode(parent.nodes.last)) {
+      parent.nodes.last.remove();
+    }
+    final last = parent.nodes.isEmpty ? null : parent.nodes.last;
+    if (last is! dom.Element || !textTags.contains(last.localName)) break;
+    parent = last;
+  }
+  parent.append(dom.Element.tag(_timeSpacerTag));
+  return document.outerHtml;
+}
+
+bool _isBlankNode(dom.Node node) =>
+    (node is dom.Text && node.text.trim().isEmpty) ||
+    (node is dom.Element && node.localName == 'br');
+
+/// Colors for sender names in rooms, readable on incoming bubbles.
+const _lightNameColors = [
+  Color(0xFFC03D33),
+  Color(0xFFB0600F),
+  Color(0xFF8544D6),
+  Color(0xFF2F7D1F),
+  Color(0xFF0E7C8C),
+  Color(0xFF2670B5),
+  Color(0xFFBD3D70),
+];
+const _darkNameColors = [
+  Color(0xFFFF8A80),
+  Color(0xFFFFB266),
+  Color(0xFFC3A1FF),
+  Color(0xFF93D982),
+  Color(0xFF6FD6DE),
+  Color(0xFF7FC0FF),
+  Color(0xFFFF93BC),
+];
+
 class MessageDelegate extends StatelessWidget {
   const MessageDelegate({
     super.key,
     required this.data,
     required this.bubbleTitle,
-    this.style = BubbleStyle.bubble,
+    this.isFirstOfGroup = true,
+    this.isLastOfGroup = true,
+    this.appearance,
   });
 
   final String bubbleTitle;
   final ChatMessage data;
-  final BubbleStyle style;
+
+  /// The first and last message of a row of messages by the same sender.
+  final bool isFirstOfGroup;
+  final bool isLastOfGroup;
+
+  /// Shows this appearance instead of the chosen one, for previews.
+  final ChatAppearance? appearance;
 
   @override
   Widget build(BuildContext context) {
@@ -131,8 +279,7 @@ class MessageDelegate extends StatelessWidget {
         '${messageTime.hour.toString().padLeft(2, '0')}:${messageTime.minute.toString().padLeft(2, '0')}';
 
     final messageContent = data.msg ?? '';
-
-    final isIncoming = data.incoming ?? true;
+    final isOutgoing = !(data.incoming ?? true);
     final isLobby = data.isLobbyMessage();
 
     // RetroShare Chat Flags
@@ -142,220 +289,166 @@ class MessageDelegate extends StatelessWidget {
     final isHistory = ((data.chatflags ?? 0) & rsChatFlagsHistory) != 0;
     final isSystem = ((data.chatflags ?? 0) & rsChatFlagsSystem) != 0;
     // The offline (not delivered) state only applies to one-to-one chats.
-    final isOffline = !isLobby && data.online == false;
+    final isNotDelivered =
+        isOutgoing && !isLobby && !isHistory && data.online == false;
 
-    // Determine colors based on flags and state
-    Color bubbleColor;
-    Color borderColor;
+    if (isSystem) return _buildSystemMessage(messageContent, formattedTime);
 
-    if (isHistory) {
-      bubbleColor = const Color(0xFFE5E5E5);
-      borderColor = const Color(0xFFB0B0B0);
-    } else if (isSystem) {
-      bubbleColor = const Color(0xFFFFD43D);
-      borderColor = const Color(0xFFC9A200);
-    } else if (isIncoming) {
-      bubbleColor = const Color(0xFF8EDFFF);
-      borderColor = const Color(0xFF29ABE2);
-    } else if (isOffline) {
-      bubbleColor = const Color(0xFFFF8E8E);
-      borderColor = const Color(0xFFD43D3D);
-    } else {
-      // Regular outgoing
-      bubbleColor = const Color(0xFF8EFF3D);
-      borderColor = const Color(0xFF00B000);
-    }
+    final look =
+        appearance ?? context.watch<ChatAppearanceController>().value;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = isOutgoing
+        ? look.bubble.colors
+        : isDark
+            ? const [Color(0xFF212529), Color(0xFF212529)]
+            : const [Colors.white, Colors.white];
+    final textColor = isOutgoing
+        ? look.bubble.textColor
+        : isDark
+            ? Colors.white
+            : const Color(0xFF111111);
 
-    // Custom RetroShare Bubble Look. Chat rooms always use the compact style.
-    if (style == BubbleStyle.bubble && !isLobby) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-        child: Row(
-          mainAxisAlignment: (isIncoming || isSystem)
-              ? MainAxisAlignment.end
-              : MainAxisAlignment.start,
-          children: [
-            if (!isIncoming && !isSystem) ...[
-              _buildLabel(
-                context,
-                bubbleTitle,
-                formattedTime,
-                isIncoming,
-              ),
-              const SizedBox(width: 4),
-            ],
-            Flexible(
-              child: CustomPaint(
-                painter: BubblePainter(
-                  color: bubbleColor,
-                  borderColor: borderColor,
-                  isIncoming: isIncoming,
-                  isSystem: isSystem,
-                ),
-                child: Container(
-                  padding: _bubblePadding(isIncoming, isSystem),
-                  child: _buildHtmlContent(
-                    context,
-                    messageContent,
-                    true,
-                    textColor: Colors.black,
-                  ),
-                ),
-              ),
-            ),
-            if ((isIncoming || isSystem) && !(!isIncoming && !isSystem)) ...[
-              const SizedBox(width: 4),
-              if (isSystem)
-                _buildSystemLabel(context, bubbleTitle, formattedTime)
-              else
-                _buildLabel(
-                  context,
-                  bubbleTitle,
-                  formattedTime,
-                  isIncoming,
-                ),
-            ],
-          ],
-        ),
+    // In rooms, say who wrote it. One-to-one chats have the name on top.
+    final showName = isLobby && !isOutgoing && isFirstOfGroup;
+
+    // Large emoji and stickers stand on the background without a bubble.
+    final Widget message;
+    if (emojiOnlyMessageCount(messageContent) > 0 ||
+        _isSticker(messageContent)) {
+      message = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment:
+            isOutgoing ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          if (showName)
+            ChatPill(child: _buildName(_darkNameColors, maxLines: 1)),
+          _buildHtmlContent(context, messageContent, textColor),
+          ChatPill(child: _buildTime(formattedTime, Colors.white)),
+        ],
       );
     } else {
-      // Compact Style (Labels above/below)
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-        child: Column(
-          crossAxisAlignment: (isIncoming || isSystem)
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
+      final time = _buildTime(
+        formattedTime,
+        textColor.withValues(alpha: isOutgoing ? 0.8 : 0.6),
+      );
+      message = ChatBubble(
+        colors: colors,
+        isOutgoing: isOutgoing,
+        isFirstOfGroup: isFirstOfGroup,
+        isLastOfGroup: isLastOfGroup,
+        child: Stack(
           children: [
-            if (isIncoming || isSystem)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4, right: 8),
-                child: Text(
-                  isSystem
-                      ? '$bubbleTitle - $formattedTime'
-                      : '$formattedTime - $bubbleTitle',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurface
-                        .withOpacity(0.85),
-                  ),
-                ),
-              ),
-            Row(
-              mainAxisAlignment: isSystem
-                  ? MainAxisAlignment.center
-                  : (isIncoming
-                      ? MainAxisAlignment.end
-                      : MainAxisAlignment.start),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Flexible(
-                  child: CustomPaint(
-                    painter: BubblePainter(
-                      color: bubbleColor,
-                      borderColor: borderColor,
-                      isIncoming: isIncoming,
-                      isSystem: isSystem,
+                if (showName)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: _buildName(
+                      isDark ? _darkNameColors : _lightNameColors,
                     ),
-                    child: Container(
-                      padding: _bubblePadding(isIncoming, isSystem),
-                      child: _buildHtmlContent(
-                        context,
-                        messageContent,
-                        true,
-                        textColor: Colors.black,
-                      ),
-                    ),
+                  ),
+                _buildHtmlContent(
+                  context,
+                  _addTimeSpacer(
+                    removeUnreadableColors(messageContent, colors.last),
+                  ),
+                  textColor,
+                  timeSpacer: Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: time,
                   ),
                 ),
               ],
             ),
-            if (!isIncoming && !isSystem)
-              Padding(
-                padding: const EdgeInsets.only(top: 4, left: 8),
-                child: Text(
-                  '$bubbleTitle - $formattedTime',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurface
-                        .withOpacity(0.85),
-                  ),
-                ),
-              ),
+            Positioned(right: 0, bottom: 0, child: time),
           ],
         ),
       );
     }
-  }
 
-  /// Leaves room for the 8px beak so the text is centred in the bubble.
-  EdgeInsets _bubblePadding(bool isIncoming, bool isSystem) {
-    if (isSystem) return const EdgeInsets.fromLTRB(16, 10, 16, 10);
-    return isIncoming
-        ? const EdgeInsets.fromLTRB(12, 10, 20, 10)
-        : const EdgeInsets.fromLTRB(20, 10, 12, 10);
-  }
-
-  Widget _buildSystemLabel(BuildContext context, String title, String time) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          time,
-          style: TextStyle(
-            fontSize: 10,
-            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.85),
+    return Padding(
+      padding: EdgeInsets.only(top: isFirstOfGroup ? 6 : 2),
+      child: Row(
+        mainAxisAlignment:
+            isOutgoing ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          // Keeps the other side of the chat free, also on wide screens.
+          if (isOutgoing) const SizedBox(width: 48),
+          if (isNotDelivered)
+            const Padding(
+              padding: EdgeInsets.only(right: 6, bottom: 6),
+              child: Tooltip(
+                message: 'Not delivered, the contact is offline',
+                child: CircleAvatar(
+                  radius: 10,
+                  backgroundColor: Colors.white,
+                  child: Icon(Icons.error, size: 20, color: Color(0xFFD43D3D)),
+                ),
+              ),
+            ),
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: message,
+            ),
           ),
-        ),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-      ],
+          if (!isOutgoing) const SizedBox(width: 48),
+        ],
+      ),
     );
   }
 
-  Widget _buildLabel(
-    BuildContext context,
-    String title,
-    String time,
-    bool isIncoming,
-  ) {
-    return Column(
-      crossAxisAlignment:
-          isIncoming ? CrossAxisAlignment.start : CrossAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          time,
-          style: TextStyle(
-            fontSize: 10,
-            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.85),
+  Widget _buildSystemMessage(String content, String time) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 24),
+      child: Center(
+        child: ChatPill(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          child: Text(
+            '${_plainText(content)} · $time',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-      ],
+      ),
     );
   }
+
+  Widget _buildName(List<Color> palette, {int maxLines = 2}) {
+    // Colored by ID, so it stays the same when the name is looked up later.
+    final seed = data.lobbyPeerGxsId ?? bubbleTitle;
+    final index = seed.codeUnits.fold<int>(0, (sum, unit) => sum + unit);
+    return Text(
+      bubbleTitle,
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.bold,
+        color: palette[index % palette.length],
+      ),
+    );
+  }
+
+  Widget _buildTime(String time, Color color) =>
+      Text(time, style: TextStyle(fontSize: 11, height: 1.2, color: color));
+
+  bool _isSticker(String content) =>
+      RegExp('<img[^>]*(data-rs-sticker="1"|alt="Sticker")',
+              caseSensitive: false)
+          .hasMatch(content) &&
+      _plainText(content).trim().isEmpty;
 
   Widget _buildHtmlContent(
-      BuildContext context, String content, bool isIncoming,
-      {Color? textColor}) {
+      BuildContext context, String content, Color textColor,
+      {Widget? timeSpacer}) {
     var processedContent = removeSenderFonts(content);
     final emojiFontSize = emojiOnlyMessageFontSize(content);
     final fileFontRegex = RegExp(
@@ -383,11 +476,22 @@ class MessageDelegate extends StatelessWidget {
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onLongPress: () => _copyMessageText(context, content),
+      onLongPress: () => _copyMessageText(context),
       child: Html(
         data: processedContent,
         shrinkWrap: true,
         extensions: [
+        if (timeSpacer != null)
+          TagExtension(
+            tagsToExtend: {_timeSpacerTag},
+            child: Visibility(
+              visible: false,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: timeSpacer,
+            ),
+          ),
         TagExtension(
           tagsToExtend: {'img'},
           builder: (extensionContext) {
@@ -476,7 +580,7 @@ class MessageDelegate extends StatelessWidget {
                     name: name,
                     size: size,
                     hash: hash,
-                    isIncoming: isIncoming,
+                    foregroundColor: textColor,
                     waveform: waveform,
                   );
                 }
@@ -484,7 +588,7 @@ class MessageDelegate extends StatelessWidget {
                   name: name,
                   size: size,
                   hash: hash,
-                  isIncoming: isIncoming,
+                  foregroundColor: textColor,
                 );
               }
             }
@@ -492,10 +596,7 @@ class MessageDelegate extends StatelessWidget {
             return Text(
               text,
               style: TextStyle(
-                color: textColor ??
-                    (!isIncoming
-                        ? Theme.of(context).colorScheme.onPrimaryContainer
-                        : Theme.of(context).colorScheme.onSecondaryContainer),
+                color: textColor,
                 decoration: TextDecoration.underline,
               ),
             );
@@ -511,11 +612,10 @@ class MessageDelegate extends StatelessWidget {
                 Theme.of(context).textTheme.bodyMedium?.fontSize ??
                 14,
           ),
-          color: textColor ??
-              (!isIncoming
-                  ? Theme.of(context).colorScheme.onPrimaryContainer
-                  : Theme.of(context).colorScheme.onSecondaryContainer),
+          lineHeight: emojiFontSize == null ? null : const LineHeight(1.2),
+          color: textColor,
         ),
+        'p': Style(margin: Margins.zero),
         '.rs-file-link': Style(
           margin: Margins.zero,
           padding: HtmlPaddings.zero,
@@ -535,28 +635,31 @@ class MessageDelegate extends StatelessWidget {
     );
   }
 
-  Future<void> _copyMessageText(BuildContext context, String html) async {
+  String _plainText(String html) {
     final hasHtmlTags = RegExp(
       r'</?(?:a|br|font|img|p|span)\b[^>]*>',
       caseSensitive: false,
     ).hasMatch(html);
-    final text = hasHtmlTags
-        ? html_parser
-                .parse(
-                  html
-                      .replaceAll(
-                        RegExp(r'<br\s*/?>', caseSensitive: false),
-                        '\n',
-                      )
-                      .replaceAll(
-                        RegExp(r'</p\s*>', caseSensitive: false),
-                        '\n',
-                      ),
-                )
-                .body
-                ?.text ??
-            ''
-        : html;
+    if (!hasHtmlTags) return html;
+    return html_parser
+            .parse(
+              html
+                  .replaceAll(
+                    RegExp(r'<br\s*/?>', caseSensitive: false),
+                    '\n',
+                  )
+                  .replaceAll(
+                    RegExp(r'</p\s*>', caseSensitive: false),
+                    '\n',
+                  ),
+            )
+            .body
+            ?.text ??
+        '';
+  }
+
+  Future<void> _copyMessageText(BuildContext context) async {
+    final text = _plainText(data.msg ?? '');
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
@@ -568,92 +671,6 @@ class MessageDelegate extends StatelessWidget {
       ),
     );
   }
-}
-
-class BubblePainter extends CustomPainter {
-  BubblePainter({
-    required this.color,
-    required this.borderColor,
-    required this.isIncoming,
-    this.isSystem = false,
-  });
-  final Color color;
-  final Color borderColor;
-  final bool isIncoming;
-  final bool isSystem;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-
-    final borderPaint = Paint()
-      ..color = borderColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-
-    final path = Path();
-    const radius = 12.0;
-    const beakWidth = 8.0;
-
-    if (isSystem) {
-      // Centered rounded rectangle without beak for system messages
-      path.addRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(0, 0, size.width, size.height),
-          const Radius.circular(radius),
-        ),
-      );
-    } else if (isIncoming) {
-      // Beak on the right
-      path.moveTo(radius, 0);
-      path.lineTo(size.width - radius - beakWidth, 0);
-      path.quadraticBezierTo(
-          size.width - beakWidth, 0, size.width - beakWidth, radius);
-
-      // Right side with beak
-      path.lineTo(size.width - beakWidth, 10);
-      path.lineTo(size.width, 15);
-      path.lineTo(size.width - beakWidth, 20);
-
-      path.lineTo(size.width - beakWidth, size.height - radius);
-      path.quadraticBezierTo(size.width - beakWidth, size.height,
-          size.width - radius - beakWidth, size.height);
-      path.lineTo(radius, size.height);
-      path.quadraticBezierTo(0, size.height, 0, size.height - radius);
-      path.lineTo(0, radius);
-      path.quadraticBezierTo(0, 0, radius, 0);
-    } else {
-      // Beak on the left
-      path.moveTo(radius + beakWidth, 0);
-      path.lineTo(size.width - radius, 0);
-      path.quadraticBezierTo(size.width, 0, size.width, radius);
-      path.lineTo(size.width, size.height - radius);
-      path.quadraticBezierTo(
-          size.width, size.height, size.width - radius, size.height);
-      path.lineTo(radius + beakWidth, size.height);
-      path.quadraticBezierTo(
-          beakWidth, size.height, beakWidth, size.height - radius);
-
-      // Left side with beak
-      path.lineTo(beakWidth, 20);
-      path.lineTo(0, 15);
-      path.lineTo(beakWidth, 10);
-
-      path.lineTo(beakWidth, radius);
-      path.quadraticBezierTo(beakWidth, 0, radius + beakWidth, 0);
-    }
-
-    path.close();
-
-    // Draw shadow-like gradient or fill
-    canvas.drawPath(path, paint);
-    canvas.drawPath(path, borderPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class FullScreenPictureViewer extends StatelessWidget {
@@ -700,13 +717,13 @@ class FileAttachmentWidget extends StatefulWidget {
     required this.name,
     required this.size,
     required this.hash,
-    required this.isIncoming,
+    required this.foregroundColor,
   });
 
   final String name;
   final int size;
   final String hash;
-  final bool isIncoming;
+  final Color foregroundColor;
 
   @override
   State<FileAttachmentWidget> createState() => _FileAttachmentWidgetState();
@@ -1035,13 +1052,9 @@ class _FileAttachmentWidgetState extends State<FileAttachmentWidget> {
 
   Widget _buildInlineGif(BuildContext context) {
     final path = _localPath!;
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : Colors.black87;
-    final subTextColor = isDark ? Colors.white70 : Colors.black54;
-    final cardBgColor = widget.isIncoming
-        ? Colors.black.withValues(alpha: 0.05)
-        : Colors.white.withValues(alpha: 0.15);
+    final textColor = widget.foregroundColor;
+    final subTextColor = textColor.withValues(alpha: 0.75);
+    final cardBgColor = widget.foregroundColor.withValues(alpha: 0.1);
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -1131,21 +1144,18 @@ class _FileAttachmentWidgetState extends State<FileAttachmentWidget> {
         videoPath: _localPath!,
         filename: widget.name,
         fileSize: widget.size,
-        isIncoming: widget.isIncoming,
+        foregroundColor: widget.foregroundColor,
         onSaveToGallery: _saveToGallery,
         onOpenFile: _openFile,
       );
     }
 
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
 
-    final cardBgColor = widget.isIncoming
-        ? Colors.black.withValues(alpha: 0.05)
-        : Colors.white.withValues(alpha: 0.15);
+    final cardBgColor = widget.foregroundColor.withValues(alpha: 0.1);
 
-    final textColor = isDark ? Colors.white : Colors.black87;
-    final subTextColor = isDark ? Colors.white70 : Colors.black54;
+    final textColor = widget.foregroundColor;
+    final subTextColor = textColor.withValues(alpha: 0.75);
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -1209,10 +1219,13 @@ class _FileAttachmentWidgetState extends State<FileAttachmentWidget> {
 
   Widget _buildActionButton(ThemeData theme) {
     if (_isChecking) {
-      return const SizedBox(
+      return SizedBox(
         width: 36,
         height: 36,
-        child: CircularProgressIndicator(strokeWidth: 2),
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: widget.foregroundColor,
+        ),
       );
     }
 
@@ -1244,9 +1257,8 @@ class _FileAttachmentWidgetState extends State<FileAttachmentWidget> {
                 value: _progress > 0 ? _progress : null,
                 strokeWidth: 2.5,
                 valueColor:
-                    AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
-                backgroundColor:
-                    theme.colorScheme.primary.withValues(alpha: 0.2),
+                    AlwaysStoppedAnimation<Color>(widget.foregroundColor),
+                backgroundColor: widget.foregroundColor.withValues(alpha: 0.2),
               ),
             ),
             const Icon(
@@ -1296,7 +1308,7 @@ class InChatVideoPlayerWidget extends StatefulWidget {
     required this.videoPath,
     required this.filename,
     required this.fileSize,
-    required this.isIncoming,
+    required this.foregroundColor,
     required this.onSaveToGallery,
     required this.onOpenFile,
   });
@@ -1304,7 +1316,7 @@ class InChatVideoPlayerWidget extends StatefulWidget {
   final String videoPath;
   final String filename;
   final int fileSize;
-  final bool isIncoming;
+  final Color foregroundColor;
   final VoidCallback onSaveToGallery;
   final VoidCallback onOpenFile;
 
@@ -1438,15 +1450,11 @@ class _InChatVideoPlayerWidgetState extends State<InChatVideoPlayerWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
 
-    final cardBgColor = widget.isIncoming
-        ? Colors.black.withValues(alpha: 0.08)
-        : Colors.white.withValues(alpha: 0.18);
+    final cardBgColor = widget.foregroundColor.withValues(alpha: 0.1);
 
-    final textColor = isDark ? Colors.white : Colors.black87;
-    final subTextColor = isDark ? Colors.white70 : Colors.black54;
+    final textColor = widget.foregroundColor;
+    final subTextColor = textColor.withValues(alpha: 0.75);
 
     if (_hasError) {
       return Container(

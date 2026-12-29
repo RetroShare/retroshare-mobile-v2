@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:oktoast/oktoast.dart';
 import 'package:provider/provider.dart';
 import 'package:retroshare/apiUtils/desktop_tray.dart';
+import 'package:retroshare/common/chat_appearance.dart';
 import 'package:retroshare/common/notifications.dart';
 import 'package:retroshare/common/theme_data.dart';
 import 'package:retroshare/model/app_life_cycle_state.dart';
@@ -20,13 +21,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final savedThemeMode = await AdaptiveTheme.getThemeMode();
   await initializeNotifications();
-  runApp(App(savedThemeMode: savedThemeMode));
+  final chatAppearance = await ChatAppearanceController.load();
+  runApp(
+    App(savedThemeMode: savedThemeMode, chatAppearance: chatAppearance),
+  );
 }
 
 class App extends StatefulWidget {
-  const App({super.key, this.savedThemeMode});
+  const App({super.key, this.savedThemeMode, required this.chatAppearance});
 
   final AdaptiveThemeMode? savedThemeMode;
+  final ChatAppearanceController chatAppearance;
 
   @override
   // ignore: unnecessary_new
@@ -54,6 +59,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        ChangeNotifierProvider.value(value: widget.chatAppearance),
         ChangeNotifierProvider(create: (ctx) => AccountCredentials()),
         ChangeNotifierProxyProvider<AccountCredentials, Identities>(
           create: (_) => Identities(),

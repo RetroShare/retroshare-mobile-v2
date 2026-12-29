@@ -1,31 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:retroshare/common/chat_appearance.dart';
 
-/// Default background shown behind chat messages.
+/// Background shown behind chat messages, as chosen in Chat Settings.
 ///
-/// A soft green-to-blue gradient with repeating space doodles on top. The
-/// doodles are a single white-on-transparent tile that is tinted here, so the
-/// light and dark versions share one asset (assets/chat/chat_pattern.png).
+/// A soft gradient with repeating doodles on top. The doodles are a single
+/// white-on-transparent tile that is tinted here, so the light and dark
+/// versions share one asset.
 class ChatBackground extends StatelessWidget {
-  const ChatBackground({super.key});
+  const ChatBackground({super.key, this.appearance, this.patternScale = 1});
 
-  static const _lightGradient = [
-    Color(0xFFC3DFA3),
-    Color(0xFF93CCC1),
-    Color(0xFF82BCE6),
-  ];
-  static const _darkGradient = [
-    Color(0xFF1D3B2A),
-    Color(0xFF12303A),
-    Color(0xFF0C1F3D),
-  ];
+  /// Shows this appearance instead of the chosen one, for previews.
+  final ChatAppearance? appearance;
 
-  // The alpha value sets how strong the doodles look.
-  static const _lightPattern = Color(0x5C0B4A6B);
-  static const _darkPattern = Color(0x3D9FD8E6);
+  /// Larger values make the doodles smaller, for thumbnails.
+  final double patternScale;
 
   @override
   Widget build(BuildContext context) {
+    final look = appearance ?? context.watch<ChatAppearanceController>().value;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final patternAsset = look.pattern.asset;
 
     return RepaintBoundary(
       child: DecoratedBox(
@@ -33,18 +28,23 @@ class ChatBackground extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.bottomLeft,
             end: Alignment.topRight,
-            colors: isDark ? _darkGradient : _lightGradient,
+            colors: isDark ? look.background.dark : look.background.light,
             stops: const [0, 0.45, 1],
           ),
-          image: DecorationImage(
-            image: const AssetImage('assets/chat/chat_pattern.png'),
-            repeat: ImageRepeat.repeat,
-            alignment: Alignment.topLeft,
-            colorFilter: ColorFilter.mode(
-              isDark ? _darkPattern : _lightPattern,
-              BlendMode.srcIn,
-            ),
-          ),
+          image: patternAsset == null
+              ? null
+              : DecorationImage(
+                  image: AssetImage(patternAsset),
+                  repeat: ImageRepeat.repeat,
+                  alignment: Alignment.topLeft,
+                  scale: patternScale,
+                  colorFilter: ColorFilter.mode(
+                    isDark
+                        ? look.background.darkPattern
+                        : look.background.lightPattern,
+                    BlendMode.srcIn,
+                  ),
+                ),
         ),
       ),
     );

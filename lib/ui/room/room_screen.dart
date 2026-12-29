@@ -8,13 +8,11 @@ import 'package:retroshare/common/styles.dart';
 import 'package:retroshare/provider/friend_location.dart';
 import 'package:retroshare/provider/room.dart';
 import 'package:retroshare/provider/subscribed.dart';
-import 'package:retroshare/ui/room/message_delegate.dart';
 import 'package:retroshare/ui/room/messages_tab.dart';
 import 'package:retroshare/ui/room/room_friends_tab.dart';
 import 'package:retroshare_api_wrapper/retroshare.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-enum _ChatMenuAction { search, clearChat, bubble, compact }
+enum _ChatMenuAction { search, clearChat }
 
 class RoomScreen extends StatefulWidget {
   const RoomScreen({
@@ -35,7 +33,6 @@ class RoomScreenState extends State<RoomScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   late Animation<Color?> _iconAnimation;
-  BubbleStyle _bubbleStyle = BubbleStyle.bubble;
   Timer? _statusRefreshTimer;
   RoomChatLobby? _roomProvider;
   final GlobalKey<MessagesTabState> _messagesTabKey =
@@ -51,25 +48,10 @@ class RoomScreenState extends State<RoomScreen>
         .animate(_tabController.animation!);
   }
 
-  Future<void> _loadBubbleStyle() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final styleIndex = prefs.getInt('chat_bubble_style');
-      if (styleIndex != null && mounted) {
-        setState(() {
-          _bubbleStyle = BubbleStyle.values[styleIndex];
-        });
-      }
-    } catch (e) {
-      debugPrint('Error loading bubble style: $e');
-    }
-  }
-
   @override
   void initState() {
     super.initState();
     _tabController = TabController(vsync: this, length: widget.isRoom ? 2 : 1);
-    _loadBubbleStyle();
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (widget.chat.chatId == null) {
@@ -214,19 +196,6 @@ class RoomScreenState extends State<RoomScreen>
         return;
       case _ChatMenuAction.clearChat:
         await _clearChat();
-        return;
-      case _ChatMenuAction.bubble:
-      case _ChatMenuAction.compact:
-        final style = action == _ChatMenuAction.bubble
-            ? BubbleStyle.bubble
-            : BubbleStyle.compact;
-        setState(() => _bubbleStyle = style);
-        try {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setInt('chat_bubble_style', style.index);
-        } catch (e) {
-          debugPrint('Error saving bubble style: $e');
-        }
         return;
     }
   }
@@ -407,17 +376,6 @@ class RoomScreenState extends State<RoomScreen>
                           contentPadding: EdgeInsets.zero,
                         ),
                       ),
-                      if (!widget.isRoom) const PopupMenuDivider(),
-                      if (!widget.isRoom)
-                        const PopupMenuItem<_ChatMenuAction>(
-                          value: _ChatMenuAction.bubble,
-                          child: Text('Bubble'),
-                        ),
-                      if (!widget.isRoom)
-                        const PopupMenuItem<_ChatMenuAction>(
-                          value: _ChatMenuAction.compact,
-                          child: Text('Bubble Compact'),
-                        ),
                     ],
                   ),
                 ],
@@ -431,7 +389,6 @@ class RoomScreenState extends State<RoomScreen>
                     key: _messagesTabKey,
                     chat: widget.chat,
                     isRoom: widget.isRoom,
-                    bubbleStyle: _bubbleStyle,
                   ),
                   if (widget.isRoom) RoomFriendsTab(chat: widget.chat),
                 ],

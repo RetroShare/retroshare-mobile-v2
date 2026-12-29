@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 import 'package:retroshare/common/identicon.dart';
 import 'package:retroshare/common/styles.dart';
 import 'package:retroshare/provider/room.dart';
-import 'package:retroshare/ui/room/message_delegate.dart';
 import 'package:retroshare/ui/room/messages_tab.dart';
 import 'package:retroshare_api_wrapper/retroshare.dart';
 
@@ -197,7 +196,6 @@ class _DirectPeerChatScreenState extends State<DirectPeerChatScreen> {
                 key: _messagesTabKey,
                 chat: _chat,
                 isPeerChat: true,
-                bubbleStyle: BubbleStyle.compact,
               ),
             ),
           ],

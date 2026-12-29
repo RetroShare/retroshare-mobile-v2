@@ -107,7 +107,7 @@ flutter:
   assets:
     - assets/rs-logo.png
     - assets/mobile-logo.png
-    - assets/chat/chat_pattern.png
+    - assets/chat/
     - assets/empty_state/
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/assets-and-images/#resolution-aware.

@@ -14,14 +14,14 @@ class VoiceMessageWidget extends StatefulWidget {
     required this.name,
     required this.size,
     required this.hash,
-    required this.isIncoming,
+    required this.foregroundColor,
     this.waveform,
   });
 
   final String name;
   final int size;
   final String hash;
-  final bool isIncoming;
+  final Color foregroundColor;
   final List<int>? waveform;
 
   @override
@@ -336,18 +336,13 @@ class _VoiceMessageWidgetState extends State<VoiceMessageWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final foregroundColor = widget.isIncoming
-        ? theme.colorScheme.onSecondaryContainer
-        : theme.colorScheme.onPrimary;
+    final foregroundColor = widget.foregroundColor;
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: widget.isIncoming
-            ? theme.colorScheme.secondaryContainer.withAlpha(128)
-            : theme.colorScheme.primary.withAlpha(200),
+        color: foregroundColor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(

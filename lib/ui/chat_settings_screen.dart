@@ -2,8 +2,8 @@ import 'package:adaptive_theme/adaptive_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:retroshare/provider/auth.dart';
+import 'package:retroshare/ui/chat_appearance_settings.dart';
 import 'package:retroshare_api_wrapper/retroshare.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class ChatSettingsScreen extends StatefulWidget {
   const ChatSettingsScreen({super.key});
@@ -17,7 +17,6 @@ class ChatSettingsScreenState extends State<ChatSettingsScreen> {
   static const int _acceptChatFromContacts = 1;
   static const int _acceptChatFromNobody = 2;
 
-  int _bubbleStyleIndex = 0; // 0: Bubble, 1: Compact
   int _distantChatPermissionFlags = _acceptChatFromEveryone;
   bool _distantHistory = false;
   bool _lobbyHistory = false;
@@ -29,7 +28,6 @@ class ChatSettingsScreenState extends State<ChatSettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _loadBubbleStyle();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadHistorySettings();
       _loadChatPermissions();
@@ -107,30 +105,6 @@ class ChatSettingsScreenState extends State<ChatSettingsScreen> {
     }
   }
 
-  Future<void> _loadBubbleStyle() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final index = prefs.getInt('chat_bubble_style') ?? 0;
-      setState(() {
-        _bubbleStyleIndex = index;
-      });
-    } catch (e) {
-      debugPrint('Error loading bubble style in settings: $e');
-    }
-  }
-
-  Future<void> _saveBubbleStyle(int index) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt('chat_bubble_style', index);
-      setState(() {
-        _bubbleStyleIndex = index;
-      });
-    } catch (e) {
-      debugPrint('Error saving bubble style in settings: $e');
-    }
-  }
-
   Future<void> _loadHistorySettings() async {
     try {
       final authProvider =
@@ -201,7 +175,6 @@ class ChatSettingsScreenState extends State<ChatSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = AdaptiveTheme.of(context).mode.isDark;
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -214,308 +187,258 @@ class ChatSettingsScreenState extends State<ChatSettingsScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
-      body: SingleChildScrollView(
+      body: CustomScrollView(
         physics: const BouncingScrollPhysics(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Theme Section
-              Text(
-                'Theme Mode',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(
-                    color: theme.colorScheme.outlineVariant.withAlpha(128),
-                  ),
-                ),
-                color: theme.colorScheme.surfaceContainerHighest.withAlpha(50),
-                child: SwitchListTile(
-                  title: Text(
-                    isDark ? 'Dark Mode' : 'Light Mode',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    isDark ? 'Switch to light mode' : 'Switch to dark mode',
-                  ),
-                  value: isDark,
-                  activeThumbColor: theme.colorScheme.primary,
-                  onChanged: (bool value) {
-                    if (value) {
-                      AdaptiveTheme.of(context).setDark();
-                    } else {
-                      AdaptiveTheme.of(context).setLight();
-                    }
-                    setState(() {});
-                  },
-                  secondary: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? Colors.purple.withAlpha(30)
-                          : Colors.yellow.withAlpha(30),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      isDark
-                          ? Icons.dark_mode_rounded
-                          : Icons.light_mode_rounded,
-                      color: isDark ? Colors.purple : Colors.orange,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Bubble Style Section
-              Text(
-                'Message Bubble Style',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(
-                    color: theme.colorScheme.outlineVariant.withAlpha(128),
-                  ),
-                ),
-                color: theme.colorScheme.surfaceContainerHighest.withAlpha(50),
-                child: Column(
-                  children: [
-                    RadioListTile<int>(
-                      title: const Text(
-                        'Standard Bubble',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: const Text('Traditional chat bubble style'),
-                      value: 0,
-                      groupValue: _bubbleStyleIndex,
-                      activeColor: theme.colorScheme.primary,
-                      onChanged: (int? value) {
-                        if (value != null) {
-                          _saveBubbleStyle(value);
-                        }
-                      },
-                      secondary: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.withAlpha(30),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.chat_bubble_rounded,
-                          color: Colors.blue,
-                        ),
-                      ),
-                    ),
-                    _divider(theme),
-                    RadioListTile<int>(
-                      title: const Text(
-                        'Compact Bubble',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: const Text('Compact layout for denser screens'),
-                      value: 1,
-                      groupValue: _bubbleStyleIndex,
-                      activeColor: theme.colorScheme.primary,
-                      onChanged: (int? value) {
-                        if (value != null) {
-                          _saveBubbleStyle(value);
-                        }
-                      },
-                      secondary: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.teal.withAlpha(30),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.chat_bubble_outline_rounded,
-                          color: Colors.teal,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Distant chat permissions
-              Text(
-                'Chat Permissions',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(
-                    color: theme.colorScheme.outlineVariant.withAlpha(128),
-                  ),
-                ),
-                color: theme.colorScheme.surfaceContainerHighest.withAlpha(50),
-                child: ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.indigo.withAlpha(30),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.security_rounded,
-                      color: Colors.indigo,
-                    ),
-                  ),
-                  title: const Text(
-                    'Accept chat from',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  trailing: _isLoadingChatPermissions
-                      ? const SizedBox.square(
-                          dimension: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : DropdownButton<int>(
-                          value: _distantChatPermissionFlags,
-                          underline: const SizedBox.shrink(),
-                          onChanged: _isSavingChatPermissions
-                              ? null
-                              : (value) {
-                                  if (value != null) _setChatPermissions(value);
-                                },
-                          items: const [
-                            DropdownMenuItem(
-                              value: _acceptChatFromEveryone,
-                              child: Text('Everyone'),
-                            ),
-                            DropdownMenuItem(
-                              value: _acceptChatFromContacts,
-                              child: Text('Contacts only'),
-                            ),
-                            DropdownMenuItem(
-                              value: _acceptChatFromNobody,
-                              child: Text('Nobody'),
-                            ),
-                          ],
-                        ),
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // History Section
-              Text(
-                'History Settings',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (_isLoadingHistory)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: CircularProgressIndicator(),
-                  ),
-                )
+        slivers: [
+          SliverMainAxisGroup(
+            slivers: [
+              // The sample chat stays in view while the look is being changed,
+              // unless that would leave too little room, as in landscape.
+              if (MediaQuery.sizeOf(context).height >= 560)
+                const PinnedHeaderSliver(child: ChatAppearancePreview())
               else
-                Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(
-                      color: theme.colorScheme.outlineVariant.withAlpha(128),
-                    ),
-                  ),
-                  color:
-                      theme.colorScheme.surfaceContainerHighest.withAlpha(50),
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        title: const Text(
-                          'Distant Chats History',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: const Text('Save history for distant chats'),
-                        value: _distantHistory,
-                        activeThumbColor: theme.colorScheme.primary,
-                        onChanged: (bool value) => _toggleHistory(3, value),
-                        secondary: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.blue.withAlpha(30),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.forum_rounded,
-                              color: Colors.blue),
-                        ),
+                const SliverToBoxAdapter(child: ChatAppearancePreview()),
+              const SliverToBoxAdapter(child: ChatAppearanceOptions()),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+                sliver: SliverToBoxAdapter(child: _buildThemeMode(theme)),
+              ),
+            ],
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
+            sliver: SliverToBoxAdapter(child: _buildChatOptions(theme)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildThemeMode(ThemeData theme) {
+    final isDark = AdaptiveTheme.of(context).mode.isDark;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Theme Mode',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+            color: theme.colorScheme.primary,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: theme.colorScheme.outlineVariant.withAlpha(128),
+            ),
+          ),
+          color: theme.colorScheme.surfaceContainerHighest.withAlpha(50),
+          child: SwitchListTile(
+            title: Text(
+              isDark ? 'Dark Mode' : 'Light Mode',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              isDark ? 'Switch to light mode' : 'Switch to dark mode',
+            ),
+            value: isDark,
+            activeThumbColor: theme.colorScheme.primary,
+            onChanged: (bool value) {
+              if (value) {
+                AdaptiveTheme.of(context).setDark();
+              } else {
+                AdaptiveTheme.of(context).setLight();
+              }
+              setState(() {});
+            },
+            secondary: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.purple.withAlpha(30)
+                    : Colors.yellow.withAlpha(30),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                isDark
+                    ? Icons.dark_mode_rounded
+                    : Icons.light_mode_rounded,
+                color: isDark ? Colors.purple : Colors.orange,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChatOptions(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Distant chat permissions
+        Text(
+          'Chat Permissions',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+            color: theme.colorScheme.primary,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: theme.colorScheme.outlineVariant.withAlpha(128),
+            ),
+          ),
+          color: theme.colorScheme.surfaceContainerHighest.withAlpha(50),
+          child: ListTile(
+            leading: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.indigo.withAlpha(30),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.security_rounded,
+                color: Colors.indigo,
+              ),
+            ),
+            title: const Text(
+              'Accept chat from',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            trailing: _isLoadingChatPermissions
+                ? const SizedBox.square(
+                    dimension: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : DropdownButton<int>(
+                    value: _distantChatPermissionFlags,
+                    underline: const SizedBox.shrink(),
+                    onChanged: _isSavingChatPermissions
+                        ? null
+                        : (value) {
+                            if (value != null) _setChatPermissions(value);
+                          },
+                    items: const [
+                      DropdownMenuItem(
+                        value: _acceptChatFromEveryone,
+                        child: Text('Everyone'),
                       ),
-                      _divider(theme),
-                      SwitchListTile(
-                        title: const Text(
-                          'Chat Rooms History',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: const Text('Save history for chat rooms'),
-                        value: _lobbyHistory,
-                        activeThumbColor: theme.colorScheme.primary,
-                        onChanged: (bool value) => _toggleHistory(2, value),
-                        secondary: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.orange.withAlpha(30),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.meeting_room_rounded,
-                              color: Colors.orange),
-                        ),
+                      DropdownMenuItem(
+                        value: _acceptChatFromContacts,
+                        child: Text('Contacts only'),
                       ),
-                      _divider(theme),
-                      SwitchListTile(
-                        title: const Text(
-                          'Private Chats History',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: const Text(
-                            'Save history for private chats with friends'),
-                        value: _privateHistory,
-                        activeThumbColor: theme.colorScheme.primary,
-                        onChanged: (bool value) => _toggleHistory(1, value),
-                        secondary: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.teal.withAlpha(30),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.chat_bubble_rounded,
-                              color: Colors.teal),
-                        ),
+                      DropdownMenuItem(
+                        value: _acceptChatFromNobody,
+                        child: Text('Nobody'),
                       ),
                     ],
                   ),
-                ),
-            ],
           ),
         ),
-      ),
+        const SizedBox(height: 24),
+
+        // History Section
+        Text(
+          'History Settings',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+            color: theme.colorScheme.primary,
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (_isLoadingHistory)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: theme.colorScheme.outlineVariant.withAlpha(128),
+              ),
+            ),
+            color:
+                theme.colorScheme.surfaceContainerHighest.withAlpha(50),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  title: const Text(
+                    'Distant Chats History',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text('Save history for distant chats'),
+                  value: _distantHistory,
+                  activeThumbColor: theme.colorScheme.primary,
+                  onChanged: (bool value) => _toggleHistory(3, value),
+                  secondary: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.withAlpha(30),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.forum_rounded,
+                        color: Colors.blue),
+                  ),
+                ),
+                _divider(theme),
+                SwitchListTile(
+                  title: const Text(
+                    'Chat Rooms History',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text('Save history for chat rooms'),
+                  value: _lobbyHistory,
+                  activeThumbColor: theme.colorScheme.primary,
+                  onChanged: (bool value) => _toggleHistory(2, value),
+                  secondary: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withAlpha(30),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.meeting_room_rounded,
+                        color: Colors.orange),
+                  ),
+                ),
+                _divider(theme),
+                SwitchListTile(
+                  title: const Text(
+                    'Private Chats History',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                      'Save history for private chats with friends'),
+                  value: _privateHistory,
+                  activeThumbColor: theme.colorScheme.primary,
+                  onChanged: (bool value) => _toggleHistory(1, value),
+                  secondary: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.teal.withAlpha(30),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.chat_bubble_rounded,
+                        color: Colors.teal),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
