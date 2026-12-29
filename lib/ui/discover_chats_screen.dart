@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:retroshare/common/empty_state_image.dart';
 import 'package:retroshare/common/identicon.dart';
 import 'package:retroshare/common/styles.dart';
 import 'package:retroshare/provider/identity.dart';
@@ -244,9 +245,7 @@ class DiscoverChatsScreenState extends State<DiscoverChatsScreen> {
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,
                                         children: <Widget>[
-                                          Image.asset(
-                                            'assets/icons8/pluto-fatal-error.png',
-                                          ),
+                                          const EmptyStateImage(EmptyState.noPublicChats),
                                           Padding(
                                             padding: const EdgeInsets.symmetric(
                                               vertical: 25,

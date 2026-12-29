@@ -14,6 +14,7 @@ import 'package:provider/provider.dart';
 import 'package:record/record.dart';
 import 'package:retroshare/common/bottom_bar.dart';
 import 'package:retroshare/common/chat_background.dart';
+import 'package:retroshare/common/empty_state_image.dart';
 import 'package:retroshare/common/show_dialog.dart';
 import 'package:retroshare/common/sticker_picker.dart';
 import 'package:retroshare/common/styles.dart';
@@ -1256,9 +1257,7 @@ class MessagesTabState extends State<MessagesTab> {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: <Widget>[
-                                Image.asset(
-                                  'assets/icons8/pluto-no-messages-1.png',
-                                ),
+                                const EmptyStateImage(EmptyState.noMessages),
                                 Padding(
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 25),

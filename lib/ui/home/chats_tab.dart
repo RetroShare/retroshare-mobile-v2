@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:retroshare/common/empty_state_image.dart';
 import 'package:retroshare/common/person_delegate.dart';
 import 'package:retroshare/common/styles.dart';
 import 'package:retroshare/provider/friend_location.dart';
@@ -287,7 +288,7 @@ class ChatsTab extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
-                  Image.asset('assets/icons8/pluto-sign-in.png'),
+                  const EmptyStateImage(EmptyState.noChats),
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 25),
                     child: Text(

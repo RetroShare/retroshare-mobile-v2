@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:retroshare/common/empty_state_image.dart';
 import 'package:retroshare/common/person_delegate.dart';
 import 'package:retroshare/common/sliver_persistent_header.dart';
 import 'package:retroshare/common/styles.dart';
@@ -282,9 +283,7 @@ class SearchScreenState extends State<SearchScreen>
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: <Widget>[
-                                  Image.asset(
-                                    'assets/icons8/sport-yoga-reading-1.png',
-                                  ),
+                                  const EmptyStateImage(EmptyState.noChatResults),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 25,
@@ -317,9 +316,7 @@ class SearchScreenState extends State<SearchScreen>
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: <Widget>[
-                                  Image.asset(
-                                    'assets/icons8/virtual-reality.png',
-                                  ),
+                                  const EmptyStateImage(EmptyState.noPeopleResults),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 25,

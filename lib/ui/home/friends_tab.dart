@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:retroshare/common/empty_state_image.dart';
 import 'package:retroshare/common/person_delegate.dart';
 import 'package:retroshare/common/sliver_persistent_header.dart';
 import 'package:retroshare/common/styles.dart';
@@ -213,7 +214,7 @@ class FriendsTabState extends State<FriendsTab> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
-                  Image.asset('assets/icons8/list-is-empty-3.png'),
+                  const EmptyStateImage(EmptyState.noContacts),
                   const SizedBox(
                     height: 20,
                   ),

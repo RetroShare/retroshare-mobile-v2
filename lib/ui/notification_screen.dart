@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:retroshare/common/empty_state_image.dart';
 import 'package:retroshare/common/styles.dart';
 import 'package:retroshare/provider/auth.dart';
 import 'package:retroshare/provider/identity.dart';
@@ -233,9 +234,7 @@ class NotificationScreenState extends State<NotificationScreen> {
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: <Widget>[
-                                    Image.asset(
-                                      'assets/icons8/pluto_notification.png',
-                                    ),
+                                    const EmptyStateImage(EmptyState.noNotifications),
                                     Padding(
                                       padding: const EdgeInsets.symmetric(
                                         vertical: 25,

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
+import 'package:retroshare/common/empty_state_image.dart';
 import 'package:retroshare/common/person_delegate.dart';
 import 'package:retroshare/provider/identity.dart';
 import 'package:retroshare/provider/room.dart';
@@ -14,23 +14,7 @@ class RoomFriendsTab extends StatefulWidget {
 }
 
 class RoomFriendsTabState extends State<RoomFriendsTab> {
-  // Use late final if only assigned in initState
-  late final Image myImage;
   Future<void>? _participantsFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    myImage = Image.asset('assets/icons8/friends_together.png');
-
-    // Precache image after the first frame
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      // Check mounted state before accessing context
-      if (mounted) {
-        precacheImage(myImage.image, context);
-      }
-    });
-  }
 
   @override
   void didChangeDependencies() {
@@ -106,8 +90,7 @@ class RoomFriendsTabState extends State<RoomFriendsTab> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: <Widget>[
-                          // 9. Ensure myImage is displayed correctly
-                          myImage,
+                          const EmptyStateImage(EmptyState.noParticipants),
                           const SizedBox(height: 20),
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 5),

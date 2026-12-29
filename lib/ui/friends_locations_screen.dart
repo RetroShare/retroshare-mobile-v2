@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:retroshare/common/empty_state_image.dart';
 import 'package:retroshare/common/person_delegate.dart';
 import 'package:retroshare/common/shimmer.dart';
 import 'package:retroshare/provider/friend_location.dart';
@@ -182,12 +183,10 @@ class FriendsLocationsScreenState extends State<FriendsLocationsScreen> {
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: <Widget>[
-                                  Image.asset(
-                                    'assets/icons8/pluto-children-parent-relationships-petting-animal.png',
-                                  ),
+                                  const EmptyStateImage(EmptyState.noFriendNodes),
                                   const SizedBox(height: 20),
                                   Text(
-                                    'woof woof',
+                                    'No friend locations yet',
                                     style:
                                         Theme.of(context).textTheme.bodyMedium,
                                     textAlign: TextAlign.center,
