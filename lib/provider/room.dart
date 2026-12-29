@@ -455,6 +455,46 @@ class RoomChatLobby with ChangeNotifier {
     }
   }
 
+  // Names of room senders that are not in the loaded participants list
+  final Map<String, String> _senderNames = {};
+  final Set<String> _senderNameLookups = {};
+
+  /// Returns the known name for [gxsId]. When there is none yet, looks it up in
+  /// the background and returns the ID until the name arrives.
+  String _lobbySenderName(String gxsId) {
+    final name = _senderNames[gxsId] ?? _allIdentity[gxsId]?.name;
+    if (name != null && name.isNotEmpty && name != gxsId) return name;
+    _lookUpSenderName(gxsId);
+    return gxsId;
+  }
+
+  Future<void> _lookUpSenderName(String gxsId) async {
+    // Only one lookup per ID at a time, because this is called while building
+    if (!_senderNameLookups.add(gxsId)) return;
+    try {
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          final details = await getIdDetails(gxsId, _authToken);
+          final name = details.item2.name;
+          if (details.item1 && name != null && name.isNotEmpty) {
+            _senderNames[gxsId] = name;
+            notifyListeners();
+            return;
+          }
+        } catch (e) {
+          debugPrint('Name of $gxsId is not available yet: $e');
+        }
+        // Not known locally: ask friends for it, then try again
+        await callrequestIdentity(
+          Identity(mId: gxsId, signed: false, isContact: false),
+        );
+        await Future.delayed(const Duration(seconds: 5));
+      }
+    } finally {
+      _senderNameLookups.remove(gxsId);
+    }
+  }
+
   String getChatSenderName(ChatMessage message) {
     if (message.isLobbyMessage()) {
       final lobbyPeerGxsId = message.lobbyPeerGxsId;
@@ -472,9 +512,10 @@ class RoomChatLobby with ChangeNotifier {
             }
           }
         }
-        return identity?.name ?? lobbyPeerGxsId;
+        final name = identity?.name;
+        if (name != null && name.isNotEmpty) return name;
       }
-      return lobbyPeerGxsId;
+      return _lobbySenderName(lobbyPeerGxsId);
     } else if (message.chatId?.peerId != null ||
         message.chatId?.broadcastStatusPeerId != null) {
       final rawPeerId = message.chatId?.peerId;

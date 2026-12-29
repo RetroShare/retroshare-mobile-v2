@@ -80,6 +80,37 @@ double? emojiOnlyMessageFontSize(String message) {
   }
 }
 
+final _cssFontDeclaration = RegExp(
+  r"""(?<![\w-])font(?:-size|-family)?\s*:(?:"[^"]*"|'[^']*'|[^;}"'])*;?""",
+  caseSensitive: false,
+);
+
+/// Removes the font and text size that the sender's client put in the message.
+///
+/// RetroShare desktop sends chat messages as HTML that includes the sender's
+/// own font settings, which made incoming text look smaller than ours. Bold,
+/// italic, colours and links are kept.
+String removeSenderFonts(String content) {
+  if (!content.contains(RegExp('<[^>]*font|<style', caseSensitive: false))) {
+    return content;
+  }
+
+  final document = html_parser.parse(content);
+  for (final element in document.querySelectorAll('[style]')) {
+    element.attributes['style'] =
+        element.attributes['style']!.replaceAll(_cssFontDeclaration, '');
+  }
+  for (final element in document.querySelectorAll('style')) {
+    element.text = element.text.replaceAll(_cssFontDeclaration, '');
+  }
+  for (final element in document.querySelectorAll('font')) {
+    element.attributes
+      ..remove('size')
+      ..remove('face');
+  }
+  return document.outerHtml;
+}
+
 class MessageDelegate extends StatelessWidget {
   const MessageDelegate({
     super.key,
@@ -110,7 +141,8 @@ class MessageDelegate extends StatelessWidget {
 
     final isHistory = ((data.chatflags ?? 0) & rsChatFlagsHistory) != 0;
     final isSystem = ((data.chatflags ?? 0) & rsChatFlagsSystem) != 0;
-    final isOffline = data.online == false;
+    // The offline (not delivered) state only applies to one-to-one chats.
+    final isOffline = !isLobby && data.online == false;
 
     // Determine colors based on flags and state
     Color bubbleColor;
@@ -134,84 +166,8 @@ class MessageDelegate extends StatelessWidget {
       borderColor = const Color(0xFF00B000);
     }
 
-    if (isLobby) {
-      // Keep standard Material design for group rooms
-      return FractionallySizedBox(
-        alignment: isSystem
-            ? Alignment.centerRight
-            : (isIncoming ? Alignment.centerLeft : Alignment.centerRight),
-        widthFactor: 0.7,
-        child: Card(
-          color: isSystem
-              ? bubbleColor
-              : (!isIncoming
-                  ? Theme.of(context).colorScheme.primaryContainer
-                  : Theme.of(context).colorScheme.secondaryContainer),
-          margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              if (bubbleTitle.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(left: 12, top: 8, right: 8),
-                  child: Text(
-                    bubbleTitle,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: isSystem
-                          ? Colors.black87
-                          : (!isIncoming
-                              ? Theme.of(context).colorScheme.onPrimaryContainer
-                              : Theme.of(context)
-                                  .colorScheme
-                                  .onSecondaryContainer),
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              Stack(
-                children: <Widget>[
-                  Padding(
-                    padding: EdgeInsets.only(
-                      left: 12,
-                      right: isSystem ? 12 : 45,
-                      bottom: 8,
-                      top: bubbleTitle.isNotEmpty ? 4 : 10,
-                    ),
-                    child: _buildHtmlContent(
-                        context, messageContent, isIncoming,
-                        textColor: isSystem ? Colors.black : null),
-                  ),
-                  if (!isSystem)
-                    Positioned(
-                      right: 8,
-                      bottom: 4,
-                      child: Text(
-                        formattedTime,
-                        style: TextStyle(
-                          color: !isIncoming
-                              ? Theme.of(context)
-                                  .colorScheme
-                                  .onPrimaryContainer
-                                  .withOpacity(0.6)
-                              : Theme.of(context)
-                                  .colorScheme
-                                  .onSecondaryContainer
-                                  .withOpacity(0.6),
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    // Custom RetroShare Bubble Look
-    if (style == BubbleStyle.bubble) {
+    // Custom RetroShare Bubble Look. Chat rooms always use the compact style.
+    if (style == BubbleStyle.bubble && !isLobby) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
         child: Row(
@@ -237,7 +193,7 @@ class MessageDelegate extends StatelessWidget {
                   isSystem: isSystem,
                 ),
                 child: Container(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  padding: _bubblePadding(isIncoming, isSystem),
                   child: _buildHtmlContent(
                     context,
                     messageContent,
@@ -283,7 +239,7 @@ class MessageDelegate extends StatelessWidget {
                     color: Theme.of(context)
                         .colorScheme
                         .onSurface
-                        .withOpacity(0.6),
+                        .withOpacity(0.85),
                   ),
                 ),
               ),
@@ -303,7 +259,7 @@ class MessageDelegate extends StatelessWidget {
                       isSystem: isSystem,
                     ),
                     child: Container(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                      padding: _bubblePadding(isIncoming, isSystem),
                       child: _buildHtmlContent(
                         context,
                         messageContent,
@@ -325,7 +281,7 @@ class MessageDelegate extends StatelessWidget {
                     color: Theme.of(context)
                         .colorScheme
                         .onSurface
-                        .withOpacity(0.6),
+                        .withOpacity(0.85),
                   ),
                 ),
               ),
@@ -333,6 +289,14 @@ class MessageDelegate extends StatelessWidget {
         ),
       );
     }
+  }
+
+  /// Leaves room for the 8px beak so the text is centred in the bubble.
+  EdgeInsets _bubblePadding(bool isIncoming, bool isSystem) {
+    if (isSystem) return const EdgeInsets.fromLTRB(16, 10, 16, 10);
+    return isIncoming
+        ? const EdgeInsets.fromLTRB(12, 10, 20, 10)
+        : const EdgeInsets.fromLTRB(20, 10, 12, 10);
   }
 
   Widget _buildSystemLabel(BuildContext context, String title, String time) {
@@ -344,7 +308,7 @@ class MessageDelegate extends StatelessWidget {
           time,
           style: TextStyle(
             fontSize: 10,
-            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.5),
+            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.85),
           ),
         ),
         Text(
@@ -374,7 +338,7 @@ class MessageDelegate extends StatelessWidget {
           time,
           style: TextStyle(
             fontSize: 10,
-            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.5),
+            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.85),
           ),
         ),
         Text(
@@ -392,7 +356,7 @@ class MessageDelegate extends StatelessWidget {
   Widget _buildHtmlContent(
       BuildContext context, String content, bool isIncoming,
       {Color? textColor}) {
-    var processedContent = content;
+    var processedContent = removeSenderFonts(content);
     final emojiFontSize = emojiOnlyMessageFontSize(content);
     final fileFontRegex = RegExp(
       r'(<a[^>]*href=[^>]*retroshare://file[^>]*>.*?</a>)[^<]*(<(font|span)[^>]*>)?\(\s*\d+([.,]\d+)?\s*(B|KB|MB|GB|TB)\s*\)(</(font|span)>)?',

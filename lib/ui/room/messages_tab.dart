@@ -13,6 +13,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
 import 'package:retroshare/common/bottom_bar.dart';
+import 'package:retroshare/common/chat_background.dart';
 import 'package:retroshare/common/show_dialog.dart';
 import 'package:retroshare/common/sticker_picker.dart';
 import 'package:retroshare/common/styles.dart';
@@ -1200,6 +1201,7 @@ class MessagesTabState extends State<MessagesTab> {
 
                 return Stack(
                   children: <Widget>[
+                    const Positioned.fill(child: ChatBackground()),
                     ListView.builder(
                       reverse: true,
                       padding: const EdgeInsets.all(16),
@@ -1219,6 +1221,12 @@ class MessagesTabState extends State<MessagesTab> {
                           if (message.incoming ?? false) {
                             bubbleTitle =
                                 messagesList.getChatSenderName(message);
+                          } else {
+                            bubbleTitle = messagesList
+                                    .allIdentity[widget.chat.ownIdToUse]
+                                    ?.name ??
+                                ownIdentity?.name ??
+                                'Me';
                           }
                         } else {
                           // 1:1 Chat nicknames
